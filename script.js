@@ -45,7 +45,7 @@ const translations = {
 
 function extractBirthday(idNumber) {
 	const idStr = String(idNumber).trim();
-	if (idStr.length < 7) return 'Invalid ID';
+	if (!/^\d{14}$/.test(idStr)) return 'Invalid ID';
 
 	const year = idStr.substring(1, 3);
 	const month = idStr.substring(3, 5);
@@ -102,7 +102,7 @@ function handleFileUpload(event) {
     if (file.name.endsWith('.csv')) {
         reader.onload = function(e) {
             Papa.parse(e.target.result, {
-                header: true,
+                header: false,
                 complete: function(results) {
                     processFileData(results.data);
                     // Allow re-uploading the same file name again
@@ -116,7 +116,7 @@ function handleFileUpload(event) {
             const data = new Uint8Array(e.target.result);
             const workbook = XLSX.read(data, {type: 'array'});
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+            const jsonData = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
             processFileData(jsonData);
             // Allow re-uploading the same file name again
             inputEl.value = '';
@@ -125,20 +125,27 @@ function handleFileUpload(event) {
     }
 }
 
-function processFileData(data) {
+function processFileData(rows) {
+	// rows = array of arrays (no header assumed). The ID is found by content
+	// (a 14-digit number), the name is the longest text cell in the row.
 	processedData = [];
-	data.forEach(row => {
-		const keys = Object.keys(row);
-		const nameKey = keys[0];
-		const idKey = keys[1];
-
-		if (row[nameKey] && row[idKey]) {
-			processedData.push({
-				name: row[nameKey],
-				idNumber: row[idKey],
-				birthday: extractBirthday(row[idKey])
-			});
+	rows.forEach(row => {
+		if (!Array.isArray(row)) return;
+		const cells = row.map(c => String(c == null ? '' : c).trim());
+		let idCell = cells.find(c => /^\d{14}$/.test(c));
+		if (!idCell) {
+			// fallback: any long digit-only cell (e.g. ID with a missing digit) so it shows as Invalid
+			idCell = cells.find(c => /^\d{10,}$/.test(c));
 		}
+		if (!idCell) return;
+		const name = cells
+			.filter(c => c && !/^[\d\s.,-]+$/.test(c))
+			.sort((a, b) => b.length - a.length)[0] || '';
+		processedData.push({
+			name: name,
+			idNumber: idCell,
+			birthday: extractBirthday(idCell)
+		});
 	});
 	displayResults();
 }
